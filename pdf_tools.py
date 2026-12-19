@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import queue
 import shutil
@@ -28,7 +29,7 @@ root.title("PDF Tools")
 root.geometry("1100x900")
 root.minsize(1100, 900)
 root.configure(bg="#eef2f7")
-VERSION = "v3.1.13"
+VERSION = "v4.0.0"
 
 
 def ui(func):
@@ -123,6 +124,18 @@ input_pdf = tk.StringVar()
 output_dir = tk.StringVar(value=os.path.join(os.getcwd(), "output"))
 output_csv = tk.BooleanVar(value=False)
 preview_on_drop = tk.BooleanVar(value=False)
+settings_path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pdf_tools_settings.json")
+try:
+    with open(settings_path, encoding="utf-8") as settings_file:
+        saved_settings = json.load(settings_file)
+except (OSError, ValueError):
+    saved_settings = {}
+if not isinstance(saved_settings, dict):
+    saved_settings = {}
+hide_log = tk.BooleanVar(value=saved_settings.get("hide_log") is True)
+preferred_hide_log = hide_log.get()
+output_csv.set(saved_settings.get("output_csv") is True)
+preview_on_drop.set(saved_settings.get("preview_on_drop") is True)
 multi_files = []
 is_processing = False
 visual_split_ranges = []
@@ -170,6 +183,58 @@ right.grid(
 )
 
 
+log_width_to_restore = None
+
+
+def save_ui_settings():
+    try:
+        with open(settings_path, "w", encoding="utf-8") as settings_file:
+            json.dump({
+                "hide_log": preferred_hide_log,
+                "output_csv": output_csv.get(),
+                "preview_on_drop": preview_on_drop.get(),
+            }, settings_file)
+    except OSError as exc:
+        log(f"[WARN]无法保存界面设置:{exc}", "warn")
+
+
+def update_log_visibility(save=True):
+    global log_width_to_restore, preferred_hide_log
+    if save:
+        preferred_hide_log = hide_log.get()
+    root.update_idletasks()
+    width = root.winfo_width()
+    height = root.winfo_height()
+    center_x = root.winfo_x() + width // 2
+
+    def resize_centered(target_width):
+        x = max(0, center_x - target_width // 2)
+        root.geometry(f"{target_width}x{height}+{x}+{root.winfo_y()}")
+
+    if hide_log.get():
+        if log_width_to_restore is None:
+            log_width_to_restore = width - left.winfo_width() - 2 * GAP
+        target_width = left.winfo_width() + 2 * GAP
+        right.grid_remove()
+        left.grid_configure(padx=0)
+        main.columnconfigure(0, weight=1, uniform="")
+        main.columnconfigure(1, weight=0, uniform="")
+        root.minsize(550, 900)
+        resize_centered(target_width)
+    else:
+        left.grid_configure(padx=(0, GAP // 2))
+        main.columnconfigure(0, weight=1, uniform="main")
+        main.columnconfigure(1, weight=1, uniform="main")
+        right.grid()
+        if log_width_to_restore is not None:
+            target_width = width + log_width_to_restore
+            log_width_to_restore = None
+            root.minsize(1100, 900)
+            resize_centered(target_width)
+    if save:
+        save_ui_settings()
+
+
 # ====== 工具函数 ======
 def log(msg, level="info"):
     global log_flush_scheduled
@@ -197,6 +262,10 @@ def flush_logs():
 
     if not items:
         return
+
+    if hide_log.get() and any(level == "error" for _, _, level in items):
+        hide_log.set(False)
+        update_log_visibility(save=False)
 
     for now, msg, level in items:
         text_log.insert("end", f"[{now}]{msg}\n", level)
@@ -2045,6 +2114,7 @@ tk.Checkbutton(
     output_options,
     text="输出 CSV 校验表",
     variable=output_csv,
+    command=save_ui_settings,
     bg=CARD,
     fg=TEXT,
     activebackground=CARD,
@@ -2057,6 +2127,20 @@ tk.Checkbutton(
     output_options,
     text="拖入单文件时预览拆分",
     variable=preview_on_drop,
+    command=save_ui_settings,
+    bg=CARD,
+    fg=TEXT,
+    activebackground=CARD,
+    activeforeground=TEXT,
+    selectcolor=CARD,
+    font=("微软雅黑", 10),
+    anchor="w",
+).pack(side="left", padx=(18, 0))
+tk.Checkbutton(
+    output_options,
+    text="隐藏日志窗口",
+    variable=hide_log,
+    command=update_log_visibility,
     bg=CARD,
     fg=TEXT,
     activebackground=CARD,
@@ -2144,6 +2228,7 @@ text_log.grid(row=2, column=0, sticky="nsew", padx=(8, 0))
 scroll_y.config(command=text_log.yview)
 scroll_x.config(command=text_log.xview)
 init_log_tags()
+update_log_visibility(save=False)
 log(f"[INFO]程序已启动 {VERSION}")
 
 
@@ -2156,6 +2241,7 @@ def global_exception_hook(exc_type, exc_value, exc_traceback):
 
 
 sys.excepthook = global_exception_hook
+root.report_callback_exception = global_exception_hook
 
 if not DND_AVAILABLE:
     log("[WARN]未安装tkinterdnd2", "warn")
