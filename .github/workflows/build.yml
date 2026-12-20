@@ -49,6 +49,7 @@ jobs:
             "-i", "icon.ico",
             "--add-data", "icon.ico;.",
             "--add-data", "usage_guide.txt;.",
+            "--add-data", "pdf_tools_settings.json;.",
             "--collect-all", "tkinterdnd2",
             "--name", "PDF Tools",
             "pdf_tools.py"
