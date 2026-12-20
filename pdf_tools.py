@@ -25,9 +25,10 @@ except Exception:
     DND_AVAILABLE = False
 
 
+root.withdraw()
 root.title("PDF Tools")
-root.geometry("1100x900")
-root.minsize(1100, 900)
+root.geometry("556x900")
+root.minsize(550, 900)
 root.configure(bg="#eef2f7")
 VERSION = "v4.0.0"
 
@@ -126,7 +127,8 @@ output_csv = tk.BooleanVar(value=False)
 preview_on_drop = tk.BooleanVar(value=False)
 settings_path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pdf_tools_settings.json")
 try:
-    with open(settings_path, encoding="utf-8") as settings_file:
+    settings_source = settings_path if os.path.exists(settings_path) else resource_path("pdf_tools_settings.json")
+    with open(settings_source, encoding="utf-8") as settings_file:
         saved_settings = json.load(settings_file)
 except (OSError, ValueError):
     saved_settings = {}
@@ -149,41 +151,25 @@ PRIMARY_HOVER = "#357ABD"
 TEXT = "#2f3640"
 MUTED = "#667085"
 LOG_BG = "#111111"
-FONT_TITLE = ("微软雅黑", 12, "bold")
-FONT_TEXT = ("微软雅黑", 11)
-FONT_SMALL = ("微软雅黑", 10)
-FONT_BUTTON = ("微软雅黑", 11)
-FONT_RUN = ("微软雅黑", 13, "bold")
-FONT_LOG_TITLE = ("微软雅黑", 12, "bold")
-FONT_LOG = ("Consolas", 11)
 
 
 # ====== 主布局 ======
 GAP = 12
 CARD_Y_PAD = 7
 TOP_HEADER_HEIGHT = 70
-LOG_BOTTOM_OFFSET = 22
 
 main = tk.Frame(root, bg="#eef2f7")
 main.pack(fill="both", expand=True, padx=GAP, pady=GAP)
 main.rowconfigure(0, weight=1)
-main.columnconfigure(0, weight=1, uniform="main")
-main.columnconfigure(1, weight=1, uniform="main")
+main.columnconfigure(0, weight=1)
 
 left = tk.Frame(main, bg="#eef2f7")
-right = tk.Frame(main, bg=LOG_BG)
-
-left.grid(row=0, column=0, sticky="nsew", padx=(0, GAP // 2), pady=0)
-right.grid(
-    row=0,
-    column=1,
-    sticky="nsew",
-    padx=(GAP // 2, 0),
-    pady=(CARD_Y_PAD, LOG_BOTTOM_OFFSET),
-)
-
-
-log_width_to_restore = None
+log_window = tk.Toplevel(root)
+log_window.withdraw()
+log_window.title("PDF Tools · 运行日志")
+log_window.geometry("556x900")
+log_window.resizable(False, False)
+left.grid(row=0, column=0, sticky="nsew")
 
 
 def save_ui_settings():
@@ -199,41 +185,42 @@ def save_ui_settings():
 
 
 def update_log_visibility(save=True):
-    global log_width_to_restore, preferred_hide_log
+    global preferred_hide_log
     if save:
         preferred_hide_log = hide_log.get()
-    root.update_idletasks()
-    width = root.winfo_width()
-    height = root.winfo_height()
-    center_x = root.winfo_x() + width // 2
-
-    def resize_centered(target_width):
-        x = max(0, center_x - target_width // 2)
-        root.geometry(f"{target_width}x{height}+{x}+{root.winfo_y()}")
-
     if hide_log.get():
-        if log_width_to_restore is None:
-            log_width_to_restore = width - left.winfo_width() - 2 * GAP
-        target_width = left.winfo_width() + 2 * GAP
-        right.grid_remove()
-        left.grid_configure(padx=0)
-        main.columnconfigure(0, weight=1, uniform="")
-        main.columnconfigure(1, weight=0, uniform="")
-        root.minsize(550, 900)
-        resize_centered(target_width)
+        log_window.withdraw()
     else:
-        left.grid_configure(padx=(0, GAP // 2))
-        main.columnconfigure(0, weight=1, uniform="main")
-        main.columnconfigure(1, weight=1, uniform="main")
-        right.grid()
-        if log_width_to_restore is not None:
-            target_width = width + log_width_to_restore
-            log_width_to_restore = None
-            root.minsize(1100, 900)
-            resize_centered(target_width)
+        root.update_idletasks()
+        sync_log_window_geometry()
+        log_window.deiconify()
+        log_window.lift()
     if save:
         save_ui_settings()
 
+
+def sync_log_window_geometry():
+    width = root.winfo_width()
+    height = root.winfo_height()
+    if width > 1 and height > 1:
+        x = root.winfo_x() + width + GAP
+        y = root.winfo_y()
+        log_window.geometry(f"{width}x{height}+{x}+{y}")
+
+
+def sync_log_window_size(event):
+    if event.widget is root and event.width > 1 and event.height > 1:
+        sync_log_window_geometry()
+
+
+def close_log_window():
+    hide_log.set(True)
+    update_log_visibility()
+
+
+root.bind("<Configure>", sync_log_window_size, add="+")
+log_window.protocol("WM_DELETE_WINDOW", close_log_window)
+log_window.bind("<Escape>", lambda event: close_log_window())
 
 # ====== 工具函数 ======
 def log(msg, level="info"):
@@ -788,25 +775,6 @@ def render_pdf_thumbnail(path, page_index, width=150, max_height=None):
         return None
 
 
-def make_placeholder_thumbnail(parent, page_num, width=150, height=210):
-    canvas = tk.Canvas(
-        parent,
-        width=width,
-        height=height,
-        bg="#f8fafc",
-        highlightthickness=1,
-        highlightbackground="#d0d5dd",
-    )
-    canvas.create_text(
-        width // 2,
-        height // 2,
-        text=f"第 {page_num} 页",
-        fill=MUTED,
-        font=("微软雅黑", 13, "bold"),
-    )
-    return canvas
-
-
 def show_page_zoom(path, page_index, page_num):
     zoom = tk.Toplevel(root)
     set_window_icon(zoom)
@@ -897,197 +865,6 @@ def show_page_zoom(path, page_index, page_num):
     zoom.after(80, draw_page)
 
 
-def show_pdf_preview_legacy(path):
-    try:
-        reader = PdfReader(path)
-        total_pages = len(reader.pages)
-    except Exception as exc:
-        messagebox.showerror("预览失败", f"无法读取 PDF：\n{exc}")
-        log(f"[ERROR]预览读取失败:{exc}", "error")
-        return
-
-    if total_pages <= 0:
-        messagebox.showwarning("预览失败", "PDF 没有可预览页面。")
-        return
-
-    window = tk.Toplevel(root)
-    set_window_icon(window)
-    window.title("PDF 可视化拆分预览")
-    window.minsize(760, 560)
-    window.configure(bg="#eef2f7")
-    try:
-        window.state("zoomed")
-    except Exception:
-        window.geometry(
-            f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0"
-        )
-
-    header = tk.Frame(window, bg="#eef2f7")
-    header.pack(fill="x", padx=14, pady=(12, 8))
-
-    tk.Label(
-        header,
-        text="勾选页面作为拆分段的起止页：第1个勾选=起始页，第2个勾选=终止页，依次成对。",
-        bg="#eef2f7",
-        fg=TEXT,
-        font=("微软雅黑", 10),
-        anchor="w",
-    ).pack(fill="x")
-
-    range_var = tk.StringVar(value="未选择拆分范围")
-    tk.Label(
-        header,
-        textvariable=range_var,
-        bg="#eef2f7",
-        fg=PRIMARY,
-        font=("微软雅黑", 10, "bold"),
-        anchor="w",
-    ).pack(fill="x", pady=(5, 0))
-
-    body = tk.Frame(window, bg="#eef2f7")
-    body.pack(fill="both", expand=True, padx=0, pady=(0, 8))
-    canvas = tk.Canvas(body, bg="#eef2f7", highlightthickness=0)
-    scroll_y = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
-    canvas.configure(yscrollcommand=scroll_y.set)
-    scroll_y.pack(side="right", fill="y")
-    canvas.pack(side="left", fill="both", expand=True)
-
-    grid = tk.Frame(canvas, bg="#eef2f7")
-    canvas_window = canvas.create_window((0, 0), window=grid, anchor="nw")
-    page_vars = []
-    thumbnails = []
-    tiles = []
-    columns = {"value": 4}
-
-    def selected_pages():
-        return [index + 1 for index, var in enumerate(page_vars) if var.get()]
-
-    def refresh_ranges():
-        ranges = pair_checked_pages(selected_pages())
-        text = format_page_ranges(ranges) if ranges else "未选择拆分范围"
-        if len(selected_pages()) % 2:
-            text += "  （最后一个勾选页会作为单页拆分）"
-        range_var.set(f"当前范围：{text}")
-
-    def layout_tiles():
-        width = max(canvas.winfo_width(), 760)
-        tile_step = 188
-        side_gap = 32
-        usable_width = max(tile_step, width - (side_gap * 2))
-        next_columns = max(1, usable_width // tile_step)
-        grid_width = next_columns * tile_step
-        columns["value"] = next_columns
-        canvas.coords(canvas_window, max(0, (canvas.winfo_width() - grid_width) // 2), 0)
-        for index, tile in enumerate(tiles):
-            tile.grid_configure(
-                row=index // columns["value"],
-                column=index % columns["value"],
-            )
-
-    for index in range(total_pages):
-        page_num = index + 1
-        tile = tk.Frame(grid, bg=CARD, highlightthickness=1, highlightbackground="#d0d5dd")
-        tiles.append(tile)
-        tile.grid(row=index // columns["value"], column=index % columns["value"], padx=8, pady=8, sticky="n")
-
-        preview = render_pdf_thumbnail(path, index)
-        if preview:
-            thumbnails.append(preview)
-            image_label = tk.Label(tile, image=preview, bg=CARD)
-            image_label.pack(padx=8, pady=(8, 4))
-            image_label.bind(
-                "<Button-1>",
-                lambda event, page_index=index, num=page_num: show_page_zoom(path, page_index, num),
-            )
-            image_label.config(cursor="hand2")
-        else:
-            placeholder = make_placeholder_thumbnail(tile, page_num)
-            placeholder.pack(padx=8, pady=(8, 4))
-            placeholder.bind(
-                "<Button-1>",
-                lambda event, page_index=index, num=page_num: show_page_zoom(path, page_index, num),
-            )
-
-        var = tk.BooleanVar(value=False)
-        page_vars.append(var)
-        check = tk.Checkbutton(
-            tile,
-            variable=var,
-            command=refresh_ranges,
-            bg=CARD,
-            activebackground=CARD,
-            selectcolor=CARD,
-        )
-        check.place(x=6, y=6)
-
-        tk.Label(
-            tile,
-            text=f"第 {page_num} 页",
-            bg=CARD,
-            fg=TEXT,
-            font=("微软雅黑", 9),
-        ).pack(pady=(0, 8))
-
-    window.preview_images = thumbnails
-
-    def update_scroll_region(event=None):
-        layout_tiles()
-        canvas.configure(scrollregion=canvas.bbox("all"))
-
-    def on_mousewheel(event):
-        canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-    grid.bind("<Configure>", update_scroll_region)
-    canvas.bind("<Configure>", update_scroll_region)
-    window.bind("<MouseWheel>", on_mousewheel)
-
-    buttons = tk.Frame(window, bg="#eef2f7")
-    buttons.pack(fill="x", padx=14, pady=(0, 12))
-
-    def clear_selection():
-        for var in page_vars:
-            var.set(False)
-        refresh_ranges()
-
-    def use_selection():
-        ranges = pair_checked_pages(selected_pages())
-        if not ranges:
-            messagebox.showwarning("未选择页面", "请至少勾选一个页面作为拆分范围。")
-            return
-        set_visual_split(path, ranges)
-        window.destroy()
-
-    tk.Button(
-        buttons,
-        text="清空选择",
-        bg="#98a2b3",
-        fg="white",
-        relief="flat",
-        command=clear_selection,
-    ).pack(side="left", ipadx=16, ipady=5)
-    tk.Button(
-        buttons,
-        text="取消",
-        bg="#98a2b3",
-        fg="white",
-        relief="flat",
-        command=window.destroy,
-    ).pack(side="right", padx=(8, 0), ipadx=16, ipady=5)
-    tk.Button(
-        buttons,
-        text="使用选择",
-        bg=PRIMARY,
-        fg="white",
-        activebackground=PRIMARY_HOVER,
-        activeforeground="white",
-        relief="flat",
-        command=use_selection,
-    ).pack(side="right", ipadx=18, ipady=5)
-
-    refresh_ranges()
-
-
-# ====== 文件 ======
 def show_pdf_preview(path):
     try:
         reader = PdfReader(path)
@@ -2187,8 +1964,9 @@ progress_label = tk.Label(
 )
 progress_label.pack(fill="x", pady=(2, 0))
 
-frame_log = tk.Frame(right, bg=LOG_BG)
-frame_log.pack(side="top", fill="both", expand=True, padx=(0, 0), pady=(0, 0))
+frame_log = tk.Frame(log_window, bg=LOG_BG)
+log_window.configure(bg=LOG_BG)
+frame_log.pack(fill="both", expand=True, padx=GAP, pady=GAP)
 frame_log.rowconfigure(2, weight=1)
 frame_log.columnconfigure(0, weight=1)
 
@@ -2228,6 +2006,8 @@ text_log.grid(row=2, column=0, sticky="nsew", padx=(8, 0))
 scroll_y.config(command=text_log.yview)
 scroll_x.config(command=text_log.xview)
 init_log_tags()
+root.update_idletasks()
+root.deiconify()
 update_log_visibility(save=False)
 log(f"[INFO]程序已启动 {VERSION}")
 
